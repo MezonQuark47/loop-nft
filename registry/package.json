@@ -15,5 +15,10 @@
   "devDependencies": {
     "@types/node": "22.20.7",
     "typescript": "5.8.3"
+  },
+  "dependencies": {
+    "blockstore-core": "7.0.1",
+    "ipfs-unixfs-importer": "17.1.1",
+    "multiformats": "14.0.8"
   }
 }

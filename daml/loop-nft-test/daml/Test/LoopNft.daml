@@ -38,10 +38,10 @@ t0 = time (date 2026 Dec 1) 12 0 0
 hashOf : Text -> Text
 hashOf c = T.implode (replicate 64 c)
 
-penguins : CollectionInfo
-penguins = CollectionInfo with
-  name = "Canton Penguins"
-  symbol = "PENGU"
+orbs : CollectionInfo
+orbs = CollectionInfo with
+  name = "Night Orbs"
+  symbol = "ORB"
   description = "Test collection.\nSecond line."
   coverUri = "ipfs://bafycover"
   coverSha256 = hashOf "c"
@@ -49,7 +49,7 @@ penguins = CollectionInfo with
 
 item : Text -> MintItem
 item n = MintItem with
-  name = "Penguin " <> n
+  name = "Night Orb " <> n
   mediaUri = "ipfs://bafymedia" <> n
   mediaSha256 = hashOf "a"
   metadataUri = "ipfs://bafymeta" <> n
@@ -193,8 +193,8 @@ ownedTokenIds p collectionId = do
 test_collections_get_unique_ids : Script ()
 test_collections_get_unique_ids = do
   w <- setup
-  c1 <- createCollection w w.alice penguins (Some 3)
-  c2 <- createCollection w w.bob (penguins with name = "Other"; symbol = "OTH") None
+  c1 <- createCollection w w.alice orbs (Some 3)
+  c2 <- createCollection w w.bob (orbs with name = "Other"; symbol = "OTH") None
   Some col1 <- queryContractId w.alice c1
   Some col2 <- queryContractId w.bob c2
   col1.collectionId === "col-1"
@@ -207,14 +207,14 @@ test_collections_get_unique_ids = do
 test_mint_and_holding_views : Script ()
 test_mint_and_holding_views = do
   w <- setup
-  c <- createCollection w w.alice penguins (Some 3)
+  c <- createCollection w w.alice orbs (Some 3)
   (c, [n1, n2]) <- mint w.alice c [item "1", item "2"]
   Some col <- queryContractId w.alice c
   col.minted === 2
 
   Some nft1 <- queryContractId w.alice n1
   nft1.nft.tokenId === "1"
-  nft1.nft.name === "Penguin 1"
+  nft1.nft.name === "Night Orb 1"
   nft1.nft.creator === w.alice
   nft1.owner === w.alice
   Some nft2 <- queryContractId w.alice n2
@@ -252,7 +252,7 @@ test_mint_and_holding_views = do
 test_mint_without_metadata_json : Script ()
 test_mint_without_metadata_json = do
   w <- setup
-  c <- createCollection w w.alice penguins None
+  c <- createCollection w w.alice orbs None
   (_, [n]) <- mint w.alice c [((item "1") with metadataUri = ""; metadataSha256 = "")]
   Some v1 <- queryInterfaceContractId w.alice (toInterfaceContractId @V1.Holding n)
   TextMap.lookup metadataUriKey v1.meta.values === None
@@ -262,7 +262,7 @@ test_mint_without_metadata_json = do
 test_mint_rejects_bad_items : Script ()
 test_mint_rejects_bad_items = do
   w <- setup
-  c <- createCollection w w.alice penguins None
+  c <- createCollection w w.alice orbs None
   let badCount items = failsWith "Mint between 1 and" (actAs w.alice) $ exerciseCmd c Collection_Mint with items
       bad items = failsWith "invalid name, media link or hash" (actAs w.alice) $ exerciseCmd c Collection_Mint with items
   badCount []
@@ -274,9 +274,9 @@ test_mint_rejects_bad_items = do
   bad [((item "1") with mediaUri = "https://example.com/a b.png")]
   bad [((item "1") with mediaUri = "ipfs://")]
   bad [((item "1") with name = "")]
-  bad [((item "1") with name = "Pengu\x200Bin")]
-  bad [((item "1") with name = "Pengu\x202Ein")]
-  bad [((item "1") with name = " Penguin")]
+  bad [((item "1") with name = "Night\x200BOrb")]
+  bad [((item "1") with name = "Night\x202EOrb")]
+  bad [((item "1") with name = " Night Orb")]
   bad [((item "1") with metadataSha256 = "")]
   bad [((item "1") with metadataUri = "")]
   -- A full batch is fine.
@@ -287,7 +287,7 @@ test_mint_rejects_bad_items = do
 test_only_creator_mints : Script ()
 test_only_creator_mints = do
   w <- setup
-  c <- createCollection w w.alice penguins None
+  c <- createCollection w w.alice orbs None
   Some d <- queryDisclosure w.alice c
   failsWith notAuthorized (actAs w.bob <> disclose d) $ exerciseCmd c Collection_Mint with items = [item "1"]
   failsWith notAuthorized (actAs w.admin) $ exerciseCmd c Collection_Mint with items = [item "1"]
@@ -296,7 +296,7 @@ test_only_creator_mints = do
 test_close_minting : Script ()
 test_close_minting = do
   w <- setup
-  c <- createCollection w w.alice penguins None
+  c <- createCollection w w.alice orbs None
   (c, _) <- mint w.alice c [item "1"]
   c <- submit w.alice $ exerciseCmd c Collection_CloseMinting
   failsWith "Minting is closed" (actAs w.alice) $ exerciseCmd c Collection_Mint with items = [item "2"]
@@ -309,21 +309,21 @@ test_collection_rules = do
         (cmd, d) <- createCollectionCmd w w.alice info maxSupply
         failsWith phrase (actAs w.alice <> disclose d) cmd
       badInfo info = mustFail "Invalid name, symbol, description, cover or royalty" info None
-  badInfo (penguins with royaltyBps = maxRoyaltyBps + 1)
-  badInfo (penguins with royaltyBps = -1)
-  badInfo (penguins with symbol = "PEN GU")
-  badInfo (penguins with symbol = "")
-  badInfo (penguins with name = "")
-  badInfo (penguins with coverSha256 = "")
-  badInfo (penguins with description = "bad\x202Etext")
-  mustFail "Maximum supply must be between" penguins (Some 0)
-  mustFail "Maximum supply must be between" penguins (Some (maxSupplyLimit + 1))
+  badInfo (orbs with royaltyBps = maxRoyaltyBps + 1)
+  badInfo (orbs with royaltyBps = -1)
+  badInfo (orbs with symbol = "PEN GU")
+  badInfo (orbs with symbol = "")
+  badInfo (orbs with name = "")
+  badInfo (orbs with coverSha256 = "")
+  badInfo (orbs with description = "bad\x202Etext")
+  mustFail "Maximum supply must be between" orbs (Some 0)
+  mustFail "Maximum supply must be between" orbs (Some (maxSupplyLimit + 1))
 
   -- Only the admin pauses creation; while paused nobody creates.
   (dirCid, d) <- directoryDisclosure w
   failsWith notAuthorized (actAs w.alice <> disclose d) $ exerciseCmd dirCid Directory_SetCreationOpen with open = False
   _ <- submit w.admin $ exerciseCmd dirCid Directory_SetCreationOpen with open = False
-  mustFail "New collections are paused" penguins None
+  mustFail "New collections are paused" orbs None
   pure ()
 
 -- Transfers
@@ -332,7 +332,7 @@ test_collection_rules = do
 test_offer_and_accept : Script ()
 test_offer_and_accept = do
   w <- setup
-  c <- createCollection w w.alice penguins None
+  c <- createCollection w w.alice orbs None
   (_, [n1, _, _]) <- mint w.alice c [item "1", item "2", item "3"]
 
   s <- spec w w.alice w.bob "col-1" 1.0 [n1]
@@ -384,7 +384,7 @@ test_offer_and_accept = do
 test_reject_and_withdraw : Script ()
 test_reject_and_withdraw = do
   w <- setup
-  c <- createCollection w w.alice penguins None
+  c <- createCollection w w.alice orbs None
   (_, [n1]) <- mint w.alice c [item "1"]
 
   -- Bob says no: Alice gets the same NFT back, unlocked.
@@ -414,7 +414,7 @@ test_reject_and_withdraw = do
 test_several_nfts_and_change : Script ()
 test_several_nfts_and_change = do
   w <- setup
-  c <- createCollection w w.alice penguins None
+  c <- createCollection w w.alice orbs None
   (_, [n1, n2, n3]) <- mint w.alice c [item "1", item "2", item "3"]
 
   -- Amount 2 moves the first two inputs; the third stays untouched.
@@ -432,11 +432,11 @@ test_several_nfts_and_change = do
 test_transfer_rules : Script ()
 test_transfer_rules = do
   w <- setup
-  c <- createCollection w w.alice penguins None
+  c <- createCollection w w.alice orbs None
   (_, [a1, a2]) <- mint w.alice c [item "1", item "2"]
-  other <- createCollection w w.alice (penguins with symbol = "OTHER") None
+  other <- createCollection w w.alice (orbs with symbol = "OTHER") None
   (_, [o1]) <- mint w.alice other [item "1"]
-  b <- createCollection w w.bob (penguins with symbol = "BOB") None
+  b <- createCollection w w.bob (orbs with symbol = "BOB") None
   (_, [b1]) <- mint w.bob b [item "1"]
 
   base <- spec w w.alice w.bob "col-1" 1.0 [a1]
@@ -470,7 +470,7 @@ test_transfer_rules = do
 test_accept_after_deadline_fails : Script ()
 test_accept_after_deadline_fails = do
   w <- setup
-  c <- createCollection w w.alice penguins None
+  c <- createCollection w w.alice orbs None
   (_, [n1]) <- mint w.alice c [item "1"]
   s <- spec w w.alice w.bob "col-1" 1.0 [n1]
   instrCid <- sendNfts w s >>= pendingOffer
@@ -486,7 +486,7 @@ test_accept_after_deadline_fails = do
 test_self_transfer_changes_nothing : Script ()
 test_self_transfer_changes_nothing = do
   w <- setup
-  c <- createCollection w w.alice penguins None
+  c <- createCollection w w.alice orbs None
   (_, [n1, n2]) <- mint w.alice c [item "1", item "2"]
   s <- spec w w.alice w.alice "col-1" 1.0 [n1, n2]
   r <- sendNfts w s
@@ -503,7 +503,7 @@ test_self_transfer_changes_nothing = do
 test_burn : Script ()
 test_burn = do
   w <- setup
-  c <- createCollection w w.alice penguins None
+  c <- createCollection w w.alice orbs None
   (_, [n1, _]) <- mint w.alice c [item "1", item "2"]
   Some d <- queryDisclosure w.alice n1
   failsWith notAuthorized (actAs w.bob <> disclose d) $ exerciseCmd n1 Nft_Burn
@@ -517,7 +517,7 @@ test_burn = do
 test_strangers_see_nothing : Script ()
 test_strangers_see_nothing = do
   w <- setup
-  c <- createCollection w w.alice penguins None
+  c <- createCollection w w.alice orbs None
   (_, [n1]) <- mint w.alice c [item "1"]
   s <- spec w w.alice w.bob "col-1" 1.0 [n1]
   _ <- sendNfts w s

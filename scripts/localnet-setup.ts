@@ -27,7 +27,12 @@ export async function retry<T>(what: string, fn: () => Promise<T>, attempts = 90
   }
 }
 
-export async function setupLocalnet(): Promise<LocalnetState> {
+/**
+ * Sets up a registry. The app's registry is recorded in localnet.json for the
+ * API; the end-to-end run uses a registry of its own and records nothing, so
+ * its test collections never show up in the app.
+ */
+export async function setupLocalnet(adminHint = LOCALNET.adminHint, opts: { record: boolean } = { record: true }): Promise<LocalnetState> {
   const auth = authFrom(process.env, 'localnet')
   const provider = new JsonLedger(LOCALNET.providerUrl, LOCALNET.adminUser, auth)
 
@@ -47,7 +52,7 @@ export async function setupLocalnet(): Promise<LocalnetState> {
   log('package loop-nft uploaded to all three participants')
 
   const known = await provider.listParties()
-  const admin = known.find((p) => p.startsWith(`${LOCALNET.adminHint}::`)) ?? (await provider.allocateParty(LOCALNET.adminHint))
+  const admin = known.find((p) => p.startsWith(`${adminHint}::`)) ?? (await provider.allocateParty(adminHint))
   await provider.ensureUser(LOCALNET.registryUser, [admin])
   log(`registry admin ${admin}`)
 
@@ -62,8 +67,10 @@ export async function setupLocalnet(): Promise<LocalnetState> {
   }
 
   const state: LocalnetState = { adminParty: admin }
-  await writeFile(LOCALNET.stateFile, JSON.stringify(state, null, 2) + '\n')
-  log(`wrote ${LOCALNET.stateFile.pathname.split('/').pop()}`)
+  if (opts.record) {
+    await writeFile(LOCALNET.stateFile, JSON.stringify(state, null, 2) + '\n')
+    log(`wrote ${LOCALNET.stateFile.pathname.split('/').pop()}`)
+  }
   return state
 }
 

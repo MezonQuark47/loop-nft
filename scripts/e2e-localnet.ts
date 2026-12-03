@@ -14,7 +14,7 @@
 
 import type { AddressInfo } from 'node:net'
 import { LOCALNET, authFrom } from '../registry/src/config.ts'
-import { serve } from '../registry/src/http.ts'
+import { registryRoutes, serve } from '../registry/src/http.ts'
 import { InteractiveLedger, JsonLedger } from '../registry/src/ledger.ts'
 import { RegistryService } from '../registry/src/service.ts'
 import { externalActor, localActor } from './lib/actors.ts'
@@ -37,12 +37,12 @@ function check(label: string, ok: boolean, detail?: unknown) {
 }
 
 async function main() {
-  const { adminParty: admin } = await setupLocalnet()
+  const { adminParty: admin } = await setupLocalnet(LOCALNET.e2eAdminHint, { record: false })
   const auth = authFrom(process.env, 'localnet')
 
   // The registry API, in-process, reading as the registry admin.
   const registryReader = new JsonLedger(LOCALNET.providerUrl, LOCALNET.registryUser, auth)
-  const server = await serve(new RegistryService(registryReader, admin, { cacheMs: 0 }), 0, log)
+  const server = await serve(registryRoutes(new RegistryService(registryReader, admin, { cacheMs: 0 })), 0, log)
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const call = async (path: string, init?: RequestInit) => {
     const r = await fetch(`${base}${path}`, init)

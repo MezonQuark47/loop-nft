@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
 import { after, before, describe, it } from 'node:test'
 import type { Server } from 'node:http'
-import { serve } from '../src/http.ts'
+import { registryRoutes, serve } from '../src/http.ts'
 import { RegistryService } from '../src/service.ts'
 import { ADMIN, ALICE, BOB, FakeLedger, ID } from './fake-ledger.ts'
 
@@ -17,7 +17,7 @@ describe('HTTP API', () => {
     ledger.collection('col-1')
     const nft = ledger.nft('col-1', '1', ALICE, { expiresAt: '2026-12-04T00:00:00Z', context: 'offered' })
     ledger.add(ID.Offer, { admin: ADMIN, transfer: {}, lockedNftCids: [nft], nfts: [] })
-    server = await serve(new RegistryService(ledger, ADMIN, { cacheMs: 0 }), 0, (...a) => logged.push(a))
+    server = await serve(registryRoutes(new RegistryService(ledger, ADMIN, { cacheMs: 0 })), 0, (...a) => logged.push(a))
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   })
   after(() => server.close())

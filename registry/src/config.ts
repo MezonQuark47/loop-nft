@@ -5,10 +5,16 @@
 //   LEDGER_USER      ledger user with read rights for the admin party
 //   REGISTRY_ADMIN   the admin party; on LocalNet read from localnet.json
 //   PORT             HTTP port (default 7700)
+//   HOST             interface to listen on (LocalNet default: 127.0.0.1)
+//   MEDIA_DIR        where uploaded files are kept (default: data/media)
+//   APP_ORIGINS      comma-separated origins of the web app, the only pages
+//                    allowed to use the LocalNet dev wallet
+//                    (default: http://localhost:5173,http://127.0.0.1:5173)
 //   OIDC_TOKEN_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_AUDIENCE, OIDC_SCOPE
 //                    login for a real validator; LocalNet uses its dev secret
 
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import type { LedgerAuth } from './ledger.ts'
 
 export interface Config {
@@ -18,6 +24,9 @@ export interface Config {
   auth: LedgerAuth
   admin: string
   port: number
+  host?: string
+  mediaDir: string
+  appOrigins: string[]
 }
 
 export const LOCALNET = {
@@ -27,7 +36,8 @@ export const LOCALNET = {
   adminUser: 'ledger-api-user',
   audience: 'https://canton.network.global',
   registryUser: 'loop-nft-registry',
-  adminHint: 'loop-nft-admin',
+  adminHint: 'loop-nft-registry-admin',
+  e2eAdminHint: 'loop-nft-e2e-admin',
   stateFile: new URL('../../localnet.json', import.meta.url),
 }
 
@@ -66,6 +76,10 @@ export async function loadConfig(env: NodeJS.ProcessEnv = process.env): Promise<
   if (!ledgerUrl) throw new Error('set LEDGER_URL')
   const port = Number(env.PORT ?? 7700)
   if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error('PORT must be a TCP port number')
+  const appOrigins = (env.APP_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean)
   return {
     network,
     ledgerUrl,
@@ -73,5 +87,8 @@ export async function loadConfig(env: NodeJS.ProcessEnv = process.env): Promise<
     auth: authFrom(env, network),
     admin,
     port,
+    host: env.HOST ?? (local ? '127.0.0.1' : undefined),
+    mediaDir: env.MEDIA_DIR ?? fileURLToPath(new URL('../../data/media', import.meta.url)),
+    appOrigins,
   }
 }
