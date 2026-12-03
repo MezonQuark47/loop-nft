@@ -6,8 +6,10 @@ import { Create } from './pages/Create.tsx'
 import { Explore } from './pages/Explore.tsx'
 import { Mine } from './pages/Mine.tsx'
 import { Mint } from './pages/Mint.tsx'
+import { Check } from './pages/Check.tsx'
 import { Offers } from './pages/Offers.tsx'
 import { href, useRoute, type Route } from './router.ts'
+import { NETWORK, NETWORK_LABEL } from './networks.ts'
 import { CopyText, useLoad } from './ui.tsx'
 import { useWallet } from './wallet.tsx'
 
@@ -26,6 +28,7 @@ const NAV: Array<{ route: Route; label: string; match: Route['page'][] }> = [
   { route: { page: 'mint' }, label: 'Mint', match: ['mint'] },
   { route: { page: 'mine' }, label: 'My pieces', match: ['mine'] },
   { route: { page: 'offers' }, label: 'Offers', match: ['offers'] },
+  { route: { page: 'check' }, label: 'Network check', match: ['check'] },
 ]
 
 function Rail({ route }: { route: Route }) {
@@ -53,7 +56,7 @@ function Rail({ route }: { route: Route }) {
       </ol>
       <div className="rail-foot">
         <span className="net">
-          <span className="net-dot" /> LocalNet
+          <span className="net-dot" /> {NETWORK_LABEL[NETWORK]}
         </span>
         {admin && (
           <span className="mono muted small" title={admin}>
@@ -95,27 +98,47 @@ function WalletMenu() {
       )}
       {open && (
         <div className="wallet-menu" role="menu">
-          <p className="eyebrow">LocalNet dev wallets</p>
-          {devWallets.map((w) => (
-            <button
-              key={w.name}
-              type="button"
-              role="menuitem"
-              className={`wallet-option${wallet?.name === w.name ? ' is-on' : ''}`}
-              onClick={() => {
-                connect(w.name)
-                setOpen(false)
-              }}
-            >
-              <span>{w.name}</span>
-              <span className="mono muted">{shortParty(w.party)}</span>
-            </button>
-          ))}
-          {!devWallets.length && <p className="muted small">none: the API is not on LocalNet</p>}
-          <button type="button" role="menuitem" className="wallet-option" disabled>
-            <span>Loop wallet</span>
-            <span className="mono muted">on DevNet</span>
-          </button>
+          {NETWORK === 'localnet' ? (
+            <>
+              <p className="eyebrow">LocalNet dev wallets</p>
+              {devWallets.map((w) => (
+                <button
+                  key={w.name}
+                  type="button"
+                  role="menuitem"
+                  className={`wallet-option${wallet?.name === w.name ? ' is-on' : ''}`}
+                  onClick={() => {
+                    connect(w.name)
+                    setOpen(false)
+                  }}
+                >
+                  <span>{w.name}</span>
+                  <span className="mono muted">{shortParty(w.party)}</span>
+                </button>
+              ))}
+              {!devWallets.length && <p className="muted small">none: the API is not on LocalNet</p>}
+              <button type="button" role="menuitem" className="wallet-option" disabled>
+                <span>Loop wallet</span>
+                <span className="mono muted">on DevNet</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="eyebrow">{NETWORK_LABEL[NETWORK]}</p>
+              <button
+                type="button"
+                role="menuitem"
+                className={`wallet-option${wallet?.kind === 'loop' ? ' is-on' : ''}`}
+                onClick={() => {
+                  connect('loop')
+                  setOpen(false)
+                }}
+              >
+                <span>Loop wallet</span>
+                <span className="mono muted">{wallet?.kind === 'loop' ? 'connected' : 'approve in Loop'}</span>
+              </button>
+            </>
+          )}
           {wallet && (
             <button
               type="button"
@@ -153,6 +176,9 @@ export function App() {
       break
     case 'offers':
       page = <Offers />
+      break
+    case 'check':
+      page = <Check />
       break
     default:
       page = <Explore />

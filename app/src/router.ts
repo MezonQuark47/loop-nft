@@ -1,5 +1,5 @@
 // Hash routes: #/ explore, #/c/<id> collection, #/create, #/mint[?c=<id>],
-// #/mine, #/offers.
+// #/mine, #/offers, #/check.
 
 import { useEffect, useState } from 'react'
 
@@ -10,6 +10,7 @@ export type Route =
   | { page: 'mint'; collectionId?: string }
   | { page: 'mine' }
   | { page: 'offers' }
+  | { page: 'check' }
 
 export function parse(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#/, '').split('?')
@@ -20,6 +21,7 @@ export function parse(hash: string): Route {
   if (parts[0] === 'mint') return { page: 'mint', collectionId: params.get('c') ?? undefined }
   if (parts[0] === 'mine') return { page: 'mine' }
   if (parts[0] === 'offers') return { page: 'offers' }
+  if (parts[0] === 'check') return { page: 'check' }
   return { page: 'explore' }
 }
 

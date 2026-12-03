@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import { I, META_KEYS, T, type CollectionPayload, type OfferPayload } from '../../registry/src/templates.ts'
 import { api } from './api.ts'
+import { DEVNET, NETWORK } from './networks.ts'
 import { isTemplate, type Wallet } from './wallet.tsx'
 
 let adminPromise: Promise<string> | undefined
@@ -12,7 +13,8 @@ let adminPromise: Promise<string> | undefined
 export function useRegistryAdmin(): string | undefined {
   const [admin, setAdmin] = useState<string>()
   useEffect(() => {
-    adminPromise ??= api.info().then((i) => i.adminId)
+    // On DevNet the registry was deployed through Seaport; its admin is known.
+    adminPromise ??= NETWORK === 'devnet' ? Promise.resolve(DEVNET.admin) : api.info().then((i) => i.adminId)
     adminPromise.then(setAdmin, () => {
       adminPromise = undefined
     })

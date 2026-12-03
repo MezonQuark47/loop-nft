@@ -8,6 +8,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { DamlCommand, DisclosedContract } from '../../registry/src/ledger.ts'
 import { API_URL, ApiError } from './api.ts'
+import { connectLoop, disconnectLoop, loopWallet, onLoop, startLoop, type Provider } from './loop.ts'
+import { NETWORK } from './networks.ts'
 
 export interface WalletContract {
   contractId: string
@@ -85,22 +87,34 @@ const remember = (name?: string) => {
 export function WalletProvider({ children }: { children: ReactNode }) {
   const [devWallets, setDevWallets] = useState<Array<{ name: string; party: string }>>([])
   const [chosen, setChosen] = useState<string | undefined>(remembered)
+  const [loopProvider, setLoopProvider] = useState<Provider>()
   const [version, setVersion] = useState(0)
 
   useEffect(() => {
-    dev<Array<{ name: string; party: string }>>('/wallets').then(setDevWallets, () => setDevWallets([]))
+    if (NETWORK === 'localnet') {
+      dev<Array<{ name: string; party: string }>>('/wallets').then(setDevWallets, () => setDevWallets([]))
+      return
+    }
+    startLoop(NETWORK)
+    return onLoop(setLoopProvider)
   }, [])
 
   const wallet = useMemo(() => {
+    if (NETWORK !== 'localnet') return loopProvider ? loopWallet(loopProvider) : undefined
     const w = devWallets.find((d) => d.name === chosen)
     return w ? devWallet(w.name, w.party) : undefined
-  }, [devWallets, chosen])
+  }, [devWallets, chosen, loopProvider])
 
   const connect = useCallback((name: string) => {
+    if (name === 'loop') {
+      void connectLoop()
+      return
+    }
     setChosen(name)
     remember(name)
   }, [])
   const disconnect = useCallback(() => {
+    if (NETWORK !== 'localnet') disconnectLoop()
     setChosen(undefined)
     remember(undefined)
   }, [])
