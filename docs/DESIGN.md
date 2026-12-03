@@ -1,0 +1,158 @@
+# Loop NFT: design
+
+## Goal
+
+Loop users should own, see and send NFTs from their Loop wallet. We build the
+NFTs on the Canton Network token standard (CIP-0056, with CIP-0112 views), so
+any wallet that already moves tokens can move them, and Loop needs no
+NFT-specific protocol.
+
+What is missing in wallets today is the picture. This project supplies
+everything else: contracts, a registry API, media storage, a launchpad and a
+gallery. It also includes a small integration kit that lets a wallet show each
+NFT's own image.
+
+## How Loop shows tokens today (observed on DevNet, 2026-12-03)
+
+- The portfolio lists every CIP-0056 holding the party owns, including
+  instruments that are not in Loop's curated token list (for example a
+  Tradecraft instrument that is not listed shows up under the name
+  "Tradecraft").
+- Each asset gets one icon per instrument. A listed instrument uses its token
+  list PNG. An unlisted one gets a shared placeholder.
+- The asset page shows the icon, the balance and the activity. It has no media
+  area.
+
+Consequences for this design:
+
+1. Without any change on Loop's side, our NFTs appear in Loop as
+   "collection name, amount n" with a placeholder icon. They can also be sent
+   and accepted with Loop's normal flows.
+2. One token list entry per collection gives the collection its picture in
+   Loop today.
+3. Showing each NFT's own picture needs a small change in the wallet: read
+   the media from the holding metadata (keys below) and show a collectibles
+   view. The integration kit in this repo will provide that.
+
+## Data model
+
+| Concept | On ledger |
+|---|---|
+| Registry | `NftRegistry` and `NftDirectory`, signed by the registry admin party |
+| Collection | one CIP-0056 instrument: `admin` = registry admin, `id` = `col-<n>` |
+| NFT | one `Nft` contract: a `Holding` of exactly `1.0` of its collection |
+| Transfer | `NftTransferOffer` (a `TransferInstruction`) plus the offered NFTs, locked |
+
+**Why one instrument per collection.** A wallet lists one row per collection
+and counts the pieces. One token list entry covers the whole collection, and
+the portfolio does not fill up with one row per NFT.
+
+**NFTs never split or merge.** Each piece keeps its token id. A transfer of
+`n` moves the first `n` input holdings whole. Any further inputs are left
+untouched and are reported back as change. A self-transfer, which wallets use
+to merge holdings, changes nothing.
+
+### Holding metadata
+
+Every `Nft` carries these keys in its CIP-0056 holding metadata, so any wallet
+can draw it without calling our API:
+
+| Key | Value |
+|---|---|
+| `<prefix>token-id` | token id, unique within the collection (`1`, `2`, ...) |
+| `<prefix>name` | display name of the piece |
+| `<prefix>media-uri` | the picture or video: `https://`, `ipfs://` or `ar://` |
+| `<prefix>media-sha256` | SHA-256 of the media file, lowercase hex |
+| `<prefix>metadata-uri` | optional JSON with attributes |
+| `<prefix>metadata-sha256` | SHA-256 of that JSON (present exactly when the URI is) |
+| `<prefix>creator` | party that minted it |
+
+`<prefix>` is currently `loop-nft.example/`. CIP-0056 asks for a DNS subdomain
+owned by whoever defines the keys. `.example` is reserved, which marks the
+value as a placeholder until the owning domain is chosen. It lives in one
+constant (`LoopNft.Meta.metaPrefix`).
+
+## Contracts (`daml/loop-nft`)
+
+| Template | Signatories | Choices |
+|---|---|---|
+| `NftDirectory` | admin | `Directory_CreateCollection` (controller: the creator, any party), `Directory_SetCreationOpen` (admin) |
+| `Collection` | admin, creator | `Collection_Mint` (creator, 1-25 items per call), `Collection_CloseMinting` (creator) |
+| `Nft` | admin, owner | `Nft_Burn` (owner, only when unlocked); implements Holding V1 and V2 |
+| `NftRegistry` | admin | implements `TransferFactory` V1 |
+| `NftTransferOffer` | admin, sender (receiver observes) | implements `TransferInstruction` V1: accept, reject (receiver), withdraw (sender); update is refused |
+
+### Flows
+
+1. **Create a collection.** The creator exercises `Directory_CreateCollection`
+   on the directory, which the registry API discloses to them. That is one
+   signature in Loop. The directory hands out the next `col-<n>` id, so two
+   creators never share an instrument.
+2. **Mint.** The creator exercises `Collection_Mint` with up to 25 items. Token
+   ids are assigned in order and the supply cap is enforced. The creator pays
+   the network traffic from their own wallet.
+3. **Send.** The wallet calls `TransferFactory_Transfer` on the registry
+   (disclosed by the registry API). The chosen NFTs are locked and an offer is
+   created. The receiver sees the offer, including copies of the pictures, and
+   accepts or rejects it. The sender can withdraw at any time. After
+   `executeBefore` the offer can only be withdrawn.
+4. **Burn.** The owner burns an unlocked NFT.
+
+## Media and integrity
+
+- The media and metadata files are hashed (SHA-256) before upload. The hash
+  goes on the ledger next to the URI. A viewer recomputes the hash and refuses
+  to show a file that does not match, so a host cannot swap the picture.
+- Storage plan: Cloudflare R2 for fast delivery, plus a pinned IPFS copy for
+  permanence.
+- The metadata JSON follows the common NFT shape: `name`, `description`,
+  `image`, `attributes`.
+- Input checks on ledger:
+  - URIs: allowed schemes only, printable ASCII, no spaces.
+  - Hashes: 64 lowercase hex characters.
+  - Display texts: control characters, zero-width characters and
+    bidirectional overrides are refused, so a name cannot imitate another.
+  - Royalty: at most 10%.
+  - Supply: at most 100,000.
+
+## Trust and privacy
+
+- The admin co-signs every NFT, so nobody can create pieces of a collection
+  outside `Collection_Mint`. The admin has no choice that moves, changes or
+  burns a user's NFT.
+- A piece's media and metadata cannot change after mint.
+- Only the owner and the admin see an NFT. The receiver of an offer also sees
+  the offer. Tests check that an outsider sees nothing.
+- The admin's node confirms every transaction, so it must stay online.
+
+## What deployment needs
+
+- The admin party is hosted on a validator we control. The registry API
+  needs ledger read access to serve disclosures and choice contexts.
+- For Loop users, this DAR must be vetted on Loop's validator (Five North DAR
+  review).
+- Wallets discover the registry API through the token list `registryUrl`, or
+  through the admin party's CNS entry metadata
+  (`splice.lfdecentralizedtrust.org/registryUrls`).
+
+## Status
+
+Done:
+- [x] Contracts and 16 Daml Script tests (`./scripts/test.ps1`).
+
+Next:
+- [ ] Registry off-ledger API: transfer factory, accept/reject/withdraw choice
+      contexts, instrument metadata, and NFT metadata by holding.
+- [ ] Media pipeline (hash, R2, IPFS) and an indexer.
+- [ ] Launchpad and gallery that sign through the Loop SDK.
+- [ ] Wallet integration kit and a demo of NFT pictures inside the wallet.
+- [ ] CIP-0112 V2 transfer interfaces. The Holding V2 view is already in place.
+- [ ] Paid mints and a marketplace, settled with allocations.
+
+## Open questions
+
+- Which inputs does Loop's generic Send pass for a whole-number NFT amount?
+  Does Loop's Requests page fetch the accept context from our registry URL?
+  This can be checked on DevNet once the DAR is vetted.
+- Where the admin party is hosted on DevNet.
+- The domain to use for the metadata key prefix.

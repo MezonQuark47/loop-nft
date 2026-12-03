@@ -1,0 +1,173 @@
+-- | Collections and minting.
+--
+-- Creators work on their own: the directory hands out collection ids and the
+-- collection mints, both signed by the creator alone through choices on
+-- contracts the registry admin already signed. The admin's node only confirms.
+module LoopNft.Collection
+  ( CollectionInfo (..)
+  , MintItem (..)
+  , Collection (..)
+  , Collection_Mint (..)
+  , Collection_MintResult (..)
+  , Collection_CloseMinting (..)
+  , NftDirectory (..)
+  , Directory_CreateCollection (..)
+  , Directory_CreateCollectionResult (..)
+  , Directory_SetCreationOpen (..)
+  , validCollectionInfo
+  , collectionIdFor
+  ) where
+
+import DA.Foldable (forA_)
+
+import LoopNft.Meta
+import LoopNft.Nft
+
+-- | What a creator says about the collection. Wallets and the registry API
+-- show it; nothing here changes after creation.
+data CollectionInfo = CollectionInfo
+  with
+    name : Text
+    symbol : Text
+    description : Text
+    coverUri : Text
+      -- ^ Collection picture (https, ipfs or ar).
+    coverSha256 : Text
+    royaltyBps : Int
+      -- ^ Creator share of secondary sales, in basis points.
+  deriving (Eq, Show)
+
+validCollectionInfo : CollectionInfo -> Bool
+validCollectionInfo i =
+  isDisplayText 64 i.name
+    && isSymbol i.symbol
+    && isMultilineText 1000 i.description
+    && isMediaUri i.coverUri
+    && isSha256Hex i.coverSha256
+    && i.royaltyBps >= 0
+    && i.royaltyBps <= maxRoyaltyBps
+
+-- | One NFT to mint. The token id is assigned by the collection.
+data MintItem = MintItem
+  with
+    name : Text
+    mediaUri : Text
+    mediaSha256 : Text
+    metadataUri : Text
+    metadataSha256 : Text
+  deriving (Eq, Show)
+
+-- | Instrument id for the n-th collection of a directory.
+collectionIdFor : Int -> Text
+collectionIdFor n = "col-" <> show n
+
+template Collection
+  with
+    admin : Party
+    creator : Party
+    collectionId : Text
+    info : CollectionInfo
+    maxSupply : Optional Int
+      -- ^ None means open-ended.
+    minted : Int
+      -- ^ NFTs minted so far; also the last token id handed out.
+    mintingOpen : Bool
+  where
+    signatory admin, creator
+    ensure
+      validCollectionInfo info
+        && isDisplayText 64 collectionId
+        && minted >= 0
+        && optional True (\m -> m >= 1 && m <= maxSupplyLimit && minted <= m) maxSupply
+
+    choice Collection_Mint : Collection_MintResult
+      with
+        items : [MintItem]
+      controller creator
+      do
+        assertMsg "Minting is closed for this collection" mintingOpen
+        let count = length items
+        assertMsg ("Mint between 1 and " <> show maxItemsPerMint <> " NFTs per call")
+          (count >= 1 && count <= maxItemsPerMint)
+        let newMinted = minted + count
+        forA_ maxSupply $ \m ->
+          assertMsg ("This mint would pass the maximum supply of " <> show m) (newMinted <= m)
+        nftCids <- forA (zip [minted + 1 .. newMinted] items) $ \(n, item) -> do
+          let nft = NftData with
+                collectionId
+                tokenId = show n
+                name = item.name
+                mediaUri = item.mediaUri
+                mediaSha256 = item.mediaSha256
+                metadataUri = item.metadataUri
+                metadataSha256 = item.metadataSha256
+                creator
+          assertMsg ("Item " <> show n <> " has an invalid name, media link or hash") (validNftData nft)
+          create Nft with
+            admin
+            owner = creator
+            nft
+            lock = None
+        collectionCid <- create this with minted = newMinted
+        pure Collection_MintResult with
+          collectionCid
+          nftCids
+
+    choice Collection_CloseMinting : ContractId Collection
+      controller creator
+      do
+        create this with mintingOpen = False
+
+data Collection_MintResult = Collection_MintResult
+  with
+    collectionCid : ContractId Collection
+    nftCids : [ContractId Nft]
+  deriving (Eq, Show)
+
+-- | Hands out collection ids, one at a time, so two creators can never end up
+-- with the same instrument.
+template NftDirectory
+  with
+    admin : Party
+    nextNumber : Int
+    creationOpen : Bool
+  where
+    signatory admin
+    ensure nextNumber >= 1
+
+    choice Directory_CreateCollection : Directory_CreateCollectionResult
+      with
+        creator : Party
+        info : CollectionInfo
+        maxSupply : Optional Int
+      controller creator
+      do
+        assertMsg "New collections are paused" creationOpen
+        assertMsg "Invalid name, symbol, description, cover or royalty" (validCollectionInfo info)
+        forA_ maxSupply $ \m ->
+          assertMsg ("Maximum supply must be between 1 and " <> show maxSupplyLimit) (m >= 1 && m <= maxSupplyLimit)
+        collectionCid <- create Collection with
+          admin
+          creator
+          collectionId = collectionIdFor nextNumber
+          info
+          maxSupply
+          minted = 0
+          mintingOpen = True
+        directoryCid <- create this with nextNumber = nextNumber + 1
+        pure Directory_CreateCollectionResult with
+          collectionCid
+          directoryCid
+
+    choice Directory_SetCreationOpen : ContractId NftDirectory
+      with
+        open : Bool
+      controller admin
+      do
+        create this with creationOpen = open
+
+data Directory_CreateCollectionResult = Directory_CreateCollectionResult
+  with
+    collectionCid : ContractId Collection
+    directoryCid : ContractId NftDirectory
+  deriving (Eq, Show)

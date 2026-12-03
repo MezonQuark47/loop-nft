@@ -1,0 +1,131 @@
+-- | The NFT itself: a CIP-0056 holding of exactly one unit.
+--
+-- A collection is one instrument (admin = registry admin, id = collection id),
+-- so wallets list it as one asset and count the owner's pieces. Each piece
+-- keeps its own token id and media in its holding metadata.
+module LoopNft.Nft
+  ( NftData (..)
+  , NftLock (..)
+  , Nft (..)
+  , Nft_Burn (..)
+  , validNftData
+  , nftInstrumentId
+  , nftMetadata
+  ) where
+
+import DA.Optional (isSome)
+import DA.TextMap qualified as TextMap
+import Splice.Api.Token.MetadataV1
+import Splice.Api.Token.HoldingV1 qualified as V1
+import Splice.Api.Token.HoldingV2 qualified as V2
+
+import LoopNft.Meta
+
+-- | Everything that identifies one NFT. It never changes after mint.
+data NftData = NftData
+  with
+    collectionId : Text
+      -- ^ Instrument id of the collection.
+    tokenId : Text
+      -- ^ Unique within the collection, assigned at mint.
+    name : Text
+    mediaUri : Text
+      -- ^ The picture or video (https, ipfs or ar).
+    mediaSha256 : Text
+      -- ^ SHA-256 of the media file, so anyone can check the file was not swapped.
+    metadataUri : Text
+      -- ^ Optional JSON with attributes; empty when there is none.
+    metadataSha256 : Text
+      -- ^ SHA-256 of that JSON; empty exactly when metadataUri is empty.
+    creator : Party
+  deriving (Eq, Show)
+
+validNftData : NftData -> Bool
+validNftData d =
+  isDisplayText 64 d.collectionId
+    && isDisplayText 32 d.tokenId
+    && isDisplayText 128 d.name
+    && isMediaUri d.mediaUri
+    && isSha256Hex d.mediaSha256
+    && isOptionalMediaUri d.metadataUri
+    && isOptionalSha256 d.metadataSha256
+    && ((d.metadataUri == "") == (d.metadataSha256 == ""))
+
+-- | Set while the NFT waits in a transfer offer. A locked NFT cannot be sent,
+-- offered again or burned.
+data NftLock = NftLock
+  with
+    expiresAt : Time
+      -- ^ The offer's executeBefore. After it the receiver can no longer accept.
+    context : Text
+  deriving (Eq, Show)
+
+template Nft
+  with
+    admin : Party
+      -- ^ Registry admin, co-signs every NFT so supply cannot be forged.
+    owner : Party
+    nft : NftData
+    lock : Optional NftLock
+  where
+    signatory admin, owner
+    ensure validNftData nft
+
+    choice Nft_Burn : ()
+      controller owner
+      do
+        assertMsg "A locked NFT cannot be burned" (not (isSome lock))
+
+    interface instance V1.Holding for Nft where
+      view = V1.HoldingView with
+        owner
+        instrumentId = nftInstrumentId admin nft
+        amount = 1.0
+        lock = fmap (v1Lock admin) lock
+        meta = nftMetadata nft
+
+    interface instance V2.Holding for Nft where
+      view = V2.HoldingView with
+        account = V2.Account with
+          owner = Some owner
+          provider = None
+          id = ""
+        instrumentId = V2.InstrumentId with
+          admin
+          id = nft.collectionId
+        amount = 1.0
+        lock = fmap (v2Lock admin) lock
+        meta = nftMetadata nft
+
+nftInstrumentId : Party -> NftData -> V1.InstrumentId
+nftInstrumentId admin d = V1.InstrumentId with
+  admin
+  id = d.collectionId
+
+-- | Holding metadata a wallet needs to draw the NFT.
+nftMetadata : NftData -> Metadata
+nftMetadata d = Metadata with
+  values = TextMap.fromList $
+    [ (tokenIdKey, d.tokenId)
+    , (nameKey, d.name)
+    , (mediaUriKey, d.mediaUri)
+    , (mediaSha256Key, d.mediaSha256)
+    , (creatorKey, partyToText d.creator)
+    ]
+    <> (if d.metadataUri == ""
+          then []
+          else [(metadataUriKey, d.metadataUri), (metadataSha256Key, d.metadataSha256)])
+
+v1Lock : Party -> NftLock -> V1.Lock
+v1Lock admin l = V1.Lock with
+  holders = [admin]
+  expiresAt = Some l.expiresAt
+  expiresAfter = None
+  context = Some l.context
+
+v2Lock : Party -> NftLock -> V2.Lock
+v2Lock admin l = V2.Lock with
+  holders = [admin]
+  expiresAt = Some l.expiresAt
+  expiresAfter = None
+  context = Some l.context

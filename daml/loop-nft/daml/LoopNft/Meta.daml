@@ -1,0 +1,112 @@
+-- | Metadata keys and input checks shared by the Loop NFT templates.
+--
+-- Wallets read an NFT's media from the CIP-0056 holding metadata, so the keys
+-- below are the public contract between this package and any wallet that wants
+-- to show pictures.
+module LoopNft.Meta
+  ( metaPrefix
+  , tokenIdKey
+  , nameKey
+  , mediaUriKey
+  , mediaSha256Key
+  , metadataUriKey
+  , metadataSha256Key
+  , creatorKey
+  , maxItemsPerMint
+  , maxRoyaltyBps
+  , maxSupplyLimit
+  , isSha256Hex
+  , isMediaUri
+  , isOptionalMediaUri
+  , isOptionalSha256
+  , isDisplayText
+  , isMultilineText
+  , isSymbol
+  ) where
+
+import DA.Text qualified as T
+
+-- | Prefix of every metadata key this package writes.
+--
+-- CIP-0056 asks for a DNS subdomain owned by whoever defines the keys. The
+-- ".example" TLD is reserved (RFC 2606), which marks this value as a
+-- placeholder until the owning domain is decided.
+metaPrefix : Text
+metaPrefix = "loop-nft.example/"
+
+tokenIdKey, nameKey, mediaUriKey, mediaSha256Key, metadataUriKey, metadataSha256Key, creatorKey : Text
+tokenIdKey = metaPrefix <> "token-id"
+nameKey = metaPrefix <> "name"
+mediaUriKey = metaPrefix <> "media-uri"
+mediaSha256Key = metaPrefix <> "media-sha256"
+metadataUriKey = metaPrefix <> "metadata-uri"
+metadataSha256Key = metaPrefix <> "metadata-sha256"
+creatorKey = metaPrefix <> "creator"
+
+-- | Upper bound on NFTs created by one mint call, to keep transactions small.
+maxItemsPerMint : Int
+maxItemsPerMint = 25
+
+-- | Creator royalty cap in basis points (10%).
+maxRoyaltyBps : Int
+maxRoyaltyBps = 1000
+
+-- | Largest supply a collection may declare.
+maxSupplyLimit : Int
+maxSupplyLimit = 100000
+
+-- | A lowercase hex SHA-256 digest.
+isSha256Hex : Text -> Bool
+isSha256Hex t = T.length t == 64 && all isLowerHex (T.toCodePoints t)
+  where
+    isLowerHex c = (c >= 48 && c <= 57) || (c >= 97 && c <= 102)
+
+-- | A media or metadata location: https, ipfs or ar, printable ASCII only.
+isMediaUri : Text -> Bool
+isMediaUri u =
+  T.length u <= 512
+    && any (\p -> T.isPrefixOf p u && T.length u > T.length p) ["https://", "ipfs://", "ar://"]
+    && all (\c -> c >= 33 && c <= 126) (T.toCodePoints u)
+
+-- | Empty, or a valid media location.
+isOptionalMediaUri : Text -> Bool
+isOptionalMediaUri u = u == "" || isMediaUri u
+
+-- | Empty, or a valid digest.
+isOptionalSha256 : Text -> Bool
+isOptionalSha256 h = h == "" || isSha256Hex h
+
+-- | Single-line display text: bounded length, no control or invisible characters.
+isDisplayText : Int -> Text -> Bool
+isDisplayText maxLen t =
+  T.length t >= 1
+    && T.length t <= maxLen
+    && T.trim t == t
+    && all isVisible (T.toCodePoints t)
+
+-- | Free text that may contain line breaks, otherwise like 'isDisplayText'.
+isMultilineText : Int -> Text -> Bool
+isMultilineText maxLen t =
+  T.length t <= maxLen && all (\c -> c == 10 || isVisible c) (T.toCodePoints t)
+
+-- | Ticker-style symbol: 1-16 ASCII letters, digits, '.', '_' or '-'.
+isSymbol : Text -> Bool
+isSymbol s =
+  T.length s >= 1 && T.length s <= 16 && all isSymbolChar (T.toCodePoints s)
+  where
+    isSymbolChar c =
+      (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+        || c == 46 || c == 95 || c == 45
+
+-- Characters a wallet would render as nothing, or that reorder text, can be
+-- used to make one name look like another. Refuse them.
+isVisible : Int -> Bool
+isVisible c =
+  c >= 32
+    && c /= 127
+    && not (c >= 128 && c <= 159)
+    && not (c >= 0x200B && c <= 0x200F)
+    && not (c >= 0x202A && c <= 0x202E)
+    && not (c >= 0x2060 && c <= 0x2064)
+    && not (c >= 0x2066 && c <= 0x2069)
+    && c /= 0xFEFF
