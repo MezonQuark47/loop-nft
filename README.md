@@ -21,7 +21,11 @@ scripts/
   test.ps1           build everything and run all unit tests
   localnet.ps1       start / stop the Splice LocalNet (Docker)
   localnet-setup.ts  load the package and create the registry on LocalNet
-  e2e-localnet.ts    create, mint, send, accept, reject, withdraw on LocalNet
+  e2e-localnet.ts    create, mint, send, accept, reject, withdraw on LocalNet,
+                     with node-signed parties and with external parties that
+                     sign their own transactions, like wallet users
+  lib/               the shared scenario, actors, Ed25519 signer, and the
+                     checks a wallet runs before it signs
 ```
 
 ## Test
@@ -37,8 +41,13 @@ End to end on LocalNet (Docker Desktop running):
 ```powershell
 ./scripts/localnet.ps1 up
 cd daml; dpm build --all; cd ..
-node scripts/e2e-localnet.ts
+cd scripts; npm install; cd ..
+node scripts/e2e-localnet.ts            # local, external, or all (default)
 ```
+
+After a cold start of LocalNet, the `splice` container sometimes fails to
+reach its database. `docker restart splice` fixes it. The NFT flows only need
+the Canton nodes.
 
 ## Registry API
 

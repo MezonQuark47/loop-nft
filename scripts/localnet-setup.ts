@@ -30,7 +30,6 @@ export async function retry<T>(what: string, fn: () => Promise<T>, attempts = 90
 export async function setupLocalnet(): Promise<LocalnetState> {
   const auth = authFrom(process.env, 'localnet')
   const provider = new JsonLedger(LOCALNET.providerUrl, LOCALNET.adminUser, auth)
-  const userSide = new JsonLedger(LOCALNET.userUrl, LOCALNET.adminUser, auth)
 
   let dar: Uint8Array
   try {
@@ -38,13 +37,14 @@ export async function setupLocalnet(): Promise<LocalnetState> {
   } catch {
     throw new Error('daml/loop-nft is not built yet: run "dpm build --all" in daml/ first')
   }
-  // NFT owners live on both participants, and every participant hosting a
+  // NFT owners may live on any participant, and every participant hosting a
   // stakeholder must have the package.
-  for (const ledger of [provider, userSide]) {
-    await retry(`ledger at ${ledger.baseUrl}`, () => ledger.ledgerEnd())
-    await retry(`upload to ${ledger.baseUrl}`, () => ledger.uploadDar(dar))
+  for (const url of [LOCALNET.providerUrl, LOCALNET.userUrl, LOCALNET.svUrl]) {
+    const ledger = new JsonLedger(url, LOCALNET.adminUser, auth)
+    await retry(`ledger at ${url}`, () => ledger.ledgerEnd())
+    await retry(`upload to ${url}`, () => ledger.uploadDar(dar))
   }
-  log('package loop-nft uploaded to both participants')
+  log('package loop-nft uploaded to all three participants')
 
   const known = await provider.listParties()
   const admin = known.find((p) => p.startsWith(`${LOCALNET.adminHint}::`)) ?? (await provider.allocateParty(LOCALNET.adminHint))

@@ -162,20 +162,41 @@ Done:
 - [x] Registry API (`registry/`): the standard metadata and transfer
       instruction endpoints, plus the directory and public listings. 21 unit
       tests.
-- [x] LocalNet end to end (`node scripts/e2e-localnet.ts`), 29 checks. The
-      creator and the collector sit on a different participant than the
-      registry admin, as Loop users would:
-      - open a collection through the disclosed directory, then mint;
-      - wallet holding views (V1 and V2) carry the media link and hash;
-      - send through the standard factory; the receiver sees the picture
-        before accepting;
-      - accept, reject and withdraw with the registry's choice contexts;
-      - the instrument metadata reports the right supply, and the public
-        listings name no owner.
+- [x] LocalNet end to end (`node scripts/e2e-localnet.ts`): one scenario, run
+      twice (51 checks):
+      - **local**: creator and collector are parties their node signs for,
+        on another participant than the registry admin;
+      - **external**: creator and collector hold their own Ed25519 keys, as
+        Loop users do. Every transaction is prepared by their node, decoded
+        and re-hashed with Digital Asset's libraries
+        (`@canton-network/core-tx-visualizer`), checked to act for that party
+        alone, and only then signed. The collector sits on a third
+        participant, so accepting works only with the registry's disclosures;
+        without them his node refuses ("Contract could not be found"), and
+        the run checks that too.
+
+      The scenario: open a collection through the disclosed directory, then
+      mint. Check that wallet holding views (V1 and V2) carry the media link
+      and hash. Send through the standard factory: the receiver sees the
+      picture before accepting. Accept, reject and withdraw with the
+      registry's choice contexts. Check that the instrument metadata reports
+      the right supply and that the public listings name no owner.
+
+### What a signing wallet sees
+
+The external run prints what each signer checked, from the decoded prepared
+transaction. These lines are the material a clear-signing wallet has to
+work with:
+
+| Step | Signer | Decoded transaction |
+|---|---|---|
+| open collection | creator | `Directory_CreateCollection` on `NftDirectory`; creates `Collection`, `NftDirectory`; archives `NftDirectory` |
+| mint | creator | `Collection_Mint` on `Collection`; creates 3x `Nft`, `Collection`; archives `Collection` |
+| send | sender | `TransferFactory_Transfer` on `NftRegistry`; creates `Nft` (locked), `NftTransferOffer`; archives `Nft` |
+| accept | receiver | `TransferInstruction_Accept` on `NftTransferOffer`; creates `Nft`; archives `NftTransferOffer`, `Nft` |
+| reject / withdraw | receiver / sender | same shape: the NFT comes back unlocked |
 
 Next:
-- [ ] The same run with external parties that sign prepared transactions, as
-      Loop users do.
 - [ ] Media pipeline (hash, R2, IPFS) and an indexer.
 - [ ] Launchpad and gallery that sign through the Loop SDK.
 - [ ] Wallet integration kit and a demo of NFT pictures inside the wallet.

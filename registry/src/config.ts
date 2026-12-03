@@ -23,6 +23,7 @@ export interface Config {
 export const LOCALNET = {
   providerUrl: 'http://localhost:3975',
   userUrl: 'http://localhost:2975',
+  svUrl: 'http://localhost:4975',
   adminUser: 'ledger-api-user',
   audience: 'https://canton.network.global',
   registryUser: 'loop-nft-registry',

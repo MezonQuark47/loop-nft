@@ -149,32 +149,41 @@ const toContract = <T>(e: CreatedEvent, synchronizerId: string): Contract<T> => 
 export class JsonLedger {
   readonly baseUrl: string
   readonly userId: string
-  private readonly auth?: LedgerAuth
+  protected readonly authConfig?: LedgerAuth
   private token?: { value: string; exp: number }
 
   constructor(baseUrl: string, userId: string, auth?: LedgerAuth) {
     this.baseUrl = baseUrl.replace(/\/$/, '')
     this.userId = userId
-    this.auth = auth
+    this.authConfig = auth
   }
 
   /** A client for the same participant acting as another ledger user. */
   as(userId: string): JsonLedger {
-    return new JsonLedger(this.baseUrl, userId, this.auth)
+    return new JsonLedger(this.baseUrl, userId, this.authConfig)
   }
 
   private async headers(json: boolean): Promise<Record<string, string>> {
     const h: Record<string, string> = json ? { 'content-type': 'application/json' } : {}
-    if (!this.auth) return h
-    if (!('secret' in this.auth)) {
-      h.authorization = `Bearer ${await oidcToken(this.auth)}`
+    const auth = this.authConfig
+    if (!auth) return h
+    if (!('secret' in auth)) {
+      h.authorization = `Bearer ${await oidcToken(auth)}`
       return h
     }
     if (!this.token || this.token.exp < Date.now() + 60_000) {
-      this.token = { value: await hmacJwt(this.auth, this.userId, 3600), exp: Date.now() + 3600_000 }
+      this.token = { value: await hmacJwt(auth, this.userId, 3600), exp: Date.now() + 3600_000 }
     }
     h.authorization = `Bearer ${this.token.value}`
     return h
+  }
+
+  protected get<T>(path: string): Promise<T> {
+    return this.call<T>(path)
+  }
+
+  protected post<T>(path: string, body: unknown): Promise<T> {
+    return this.call<T>(path, body)
   }
 
   private async call<T>(path: string, body?: unknown): Promise<T> {
@@ -292,6 +301,110 @@ export class JsonLedger {
       commands: { commands, commandId, userId: this.userId, actAs, readAs: [], disclosedContracts },
       transactionFormat: {
         eventFormat: { filtersByParty: Object.fromEntries(actAs.map((p) => [p, { cumulative: [] }])), verbose: true },
+        transactionShape: 'TRANSACTION_SHAPE_LEDGER_EFFECTS',
+      },
+    })
+    return r.transaction
+  }
+}
+
+// ---------- external parties (interactive submission) ----------
+//
+// An external party's key never reaches the node. The node prepares a
+// transaction, the key holder checks and signs its hash, and the node
+// executes it with that signature. This is how wallet users submit.
+
+export interface SigningPublicKey {
+  format: 'CRYPTO_KEY_FORMAT_DER_X509_SUBJECT_PUBLIC_KEY_INFO'
+  keyData: string // base64
+  keySpec: 'SIGNING_KEY_SPEC_EC_CURVE25519'
+}
+
+export interface PartySignature {
+  format: 'SIGNATURE_FORMAT_CONCAT'
+  signature: string // base64
+  signedBy: string // key fingerprint
+  signingAlgorithmSpec: 'SIGNING_ALGORITHM_SPEC_ED25519'
+}
+
+export interface ExternalTopology {
+  partyId: string
+  publicKeyFingerprint: string
+  topologyTransactions: string[] // base64
+  multiHash: string // base64
+}
+
+export interface PreparedSubmission {
+  preparedTransaction: string // base64
+  preparedTransactionHash: string // base64
+  hashingSchemeVersion: string
+}
+
+export class InteractiveLedger extends JsonLedger {
+  override as(userId: string): InteractiveLedger {
+    return new InteractiveLedger(this.baseUrl, userId, this.authConfig)
+  }
+
+  async synchronizerId(): Promise<string> {
+    const r = await this.get<{ connectedSynchronizers?: Array<{ synchronizerId: string; synchronizerAlias?: string }> }>('/v2/state/connected-synchronizers')
+    const list = r.connectedSynchronizers ?? []
+    const id = (list.find((s) => s.synchronizerAlias === 'global') ?? list[0])?.synchronizerId
+    if (!id) throw new Error(`${this.baseUrl} is not connected to a synchronizer`)
+    return id
+  }
+
+  generateExternalTopology(synchronizer: string, partyHint: string, publicKey: SigningPublicKey): Promise<ExternalTopology> {
+    return this.post('/v2/parties/external/generate-topology', {
+      synchronizer,
+      partyHint,
+      publicKey,
+      localParticipantObservationOnly: false,
+      otherConfirmingParticipantUids: [],
+      observingParticipantUids: [],
+    })
+  }
+
+  async allocateExternalParty(synchronizer: string, topologyTransactions: string[], multiHashSignature: PartySignature): Promise<string> {
+    const r = await this.post<{ partyId: string }>('/v2/parties/external/allocate', {
+      synchronizer,
+      onboardingTransactions: topologyTransactions.map((transaction) => ({ transaction })),
+      multiHashSignatures: [multiHashSignature],
+      waitForAllocation: true,
+    })
+    return r.partyId
+  }
+
+  prepare(p: {
+    commandId: string
+    commands: DamlCommand[]
+    actAs: string[]
+    disclosedContracts: DisclosedContract[]
+    synchronizerId: string
+  }): Promise<PreparedSubmission> {
+    return this.post('/v2/interactive-submission/prepare', {
+      userId: this.userId,
+      commandId: p.commandId,
+      commands: p.commands,
+      actAs: p.actAs,
+      readAs: [],
+      disclosedContracts: p.disclosedContracts,
+      synchronizerId: p.synchronizerId,
+      packageIdSelectionPreference: [],
+      hashingSchemeVersion: 'HASHING_SCHEME_VERSION_V2',
+      verboseHashing: false,
+    })
+  }
+
+  async executeAndWaitForTransaction(prepared: PreparedSubmission, party: string, signature: PartySignature): Promise<Transaction> {
+    const r = await this.post<{ transaction: Transaction }>('/v2/interactive-submission/executeAndWaitForTransaction', {
+      preparedTransaction: prepared.preparedTransaction,
+      partySignatures: { signatures: [{ party, signatures: [signature] }] },
+      deduplicationPeriod: { DeduplicationDuration: { value: { seconds: 300, nanos: 0 } } },
+      submissionId: crypto.randomUUID(),
+      userId: this.userId,
+      hashingSchemeVersion: prepared.hashingSchemeVersion,
+      transactionFormat: {
+        eventFormat: { filtersByParty: { [party]: { cumulative: [] } }, verbose: true },
         transactionShape: 'TRANSACTION_SHAPE_LEDGER_EFFECTS',
       },
     })

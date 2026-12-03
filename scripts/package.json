@@ -2,5 +2,12 @@
   "name": "loop-nft-scripts",
   "private": true,
   "type": "module",
-  "description": "LocalNet setup and end-to-end checks; shares the registry's dependencies"
+  "description": "LocalNet setup and end-to-end checks",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@canton-network/core-ledger-proto": "1.18.0",
+    "@canton-network/core-tx-visualizer": "1.18.0"
+  }
 }
