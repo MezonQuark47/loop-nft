@@ -1,0 +1,27 @@
+{
+  "name": "loop-nft-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Launchpad and gallery for Loop NFT collections",
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc --noEmit -p .",
+    "build": "tsc --noEmit -p . && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.3.0",
+    "@fontsource/instrument-serif": "5.3.0",
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.2",
+    "@types/react-dom": "19.1.2",
+    "@vitejs/plugin-react": "4.4.1",
+    "typescript": "5.8.3",
+    "vite": "6.4.6"
+  }
+}

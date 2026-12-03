@@ -100,13 +100,35 @@ constant (`LoopNft.Meta.metaPrefix`).
 
 ## Media and integrity
 
-- The media and metadata files are hashed (SHA-256) before upload. The hash
-  goes on the ledger next to the URI. A viewer recomputes the hash and refuses
-  to show a file that does not match, so a host cannot swap the picture.
-- Storage plan: Cloudflare R2 for fast delivery, plus a pinned IPFS copy for
-  permanence.
-- The metadata JSON follows the common NFT shape: `name`, `description`,
-  `image`, `attributes`.
+- **Hash on the ledger.** Every media and metadata file is hashed (SHA-256),
+  and the hash goes on the ledger next to the file's link.
+- **The gallery checks every file.** It downloads the file, hashes it again in
+  the browser, and only shows it if the hash matches. It displays the very
+  bytes it checked (an object URL), not a second download. Tested: when a
+  stored file is swapped on the server, the gallery shows "Not shown" for that
+  piece and still shows the others.
+- **Recovering from a bad copy.** Files are served as immutable, so a wrong
+  copy served once could stay in a browser's cache. On a mismatch the gallery
+  downloads the file once more, bypassing the cache, before giving up. Tested:
+  a browser that had cached the swapped file showed the piece again once the
+  server was fixed.
+- **Addresses.** Each file gets an IPFS CIDv1 computed with the
+  `unixfs-v1-2025` profile (IPIP-499). The ledger records `ipfs://<cid>`.
+- **Storage.** Files live on local disk for now (`data/media`). The API
+  serves them under `/ipfs/<cid>`, acting as a small gateway, with
+  `nosniff`, a sandboxing CSP and immutable caching.
+- **Storage plan.** Pin the same files (or a CAR built from them) to an IPFS
+  service, and mirror them to Cloudflare R2 for speed. Under the same profile
+  the CIDs stay the same, so nothing on the ledger changes.
+- **Accepted uploads.** PNG, JPEG, GIF, WebP, MP4 and metadata JSON,
+  recognized by their first bytes. SVG and HTML are refused because they can
+  carry scripts. Files are at most 15 MiB.
+- **Metadata JSON.** It follows the common NFT shape: `name`, `description`,
+  `image` (or `animation_url` for video) and `attributes`. Other fields are
+  refused, so stored metadata stays predictable.
+- **Before public use.** The upload endpoint needs authentication, for
+  example a wallet-signed challenge, and per-creator quotas. Today it only
+  has a size cap and a total store cap.
 - Input checks on ledger:
   - URIs: allowed schemes only, printable ASCII, no spaces.
   - Hashes: 64 lowercase hex characters.
@@ -196,9 +218,24 @@ work with:
 | accept | receiver | `TransferInstruction_Accept` on `NftTransferOffer`; creates `Nft`; archives `NftTransferOffer`, `Nft` |
 | reject / withdraw | receiver / sender | same shape: the NFT comes back unlocked |
 
+Also done:
+- [x] Media storage with IPFS CIDs and SHA-256, served locally (`/media/v1`,
+      `/ipfs`).
+- [x] Launchpad and gallery (`app/`):
+      - open a collection, then mint with a CSV sheet in batches of 25;
+      - every picture is verified in the browser;
+      - a detail panel with traits from the verified metadata;
+      - send, accept, reject and take back.
+
+      Tested end to end in Chrome on LocalNet with the dev wallets, including
+      a swapped file on the server.
+
 Next:
-- [ ] Media pipeline (hash, R2, IPFS) and an indexer.
-- [ ] Launchpad and gallery that sign through the Loop SDK.
+- [ ] Loop wallet adapter in the app (Loop SDK: connect, active contracts,
+      submit with disclosures), tested on DevNet.
+- [ ] Pin to IPFS and mirror to R2; authenticated uploads.
+- [ ] An indexer for supply and listings, so the API no longer reads the
+      admin's active contracts on each request.
 - [ ] Wallet integration kit and a demo of NFT pictures inside the wallet.
 - [ ] CIP-0112 V2 transfer interfaces. The Holding V2 view is already in place.
 - [ ] Paid mints and a marketplace, settled with allocations.

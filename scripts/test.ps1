@@ -1,5 +1,6 @@
-# Build the Daml packages, run the Daml Script suite and the registry API's
-# unit tests. Usage (from the repo root):  ./scripts/test.ps1
+# Build the Daml packages, run the Daml Script suite and the API's unit tests,
+# and type-check everything. Usage (from the repo root):  ./scripts/test.ps1
+# Needs `npm install` in registry/ and app/ once.
 $ErrorActionPreference = 'Stop'
 
 # Under a Turkish system locale the JVM upper-cases "i" to a dotted capital I,
@@ -26,11 +27,19 @@ try {
     Pop-Location
 }
 
-# Registry API unit tests (Node runs the TypeScript directly).
+# API unit tests (Node runs the TypeScript directly) and type checks of the
+# API, the scripts and the app.
 Push-Location (Join-Path $root 'registry')
 try {
     $tests = (Get-ChildItem test -Filter *.test.ts).FullName
     Invoke-Tool 'node --test' { node --test $tests }
+    Invoke-Tool 'tsc (registry, scripts)' { npx tsc --noEmit -p . }
+} finally {
+    Pop-Location
+}
+Push-Location (Join-Path $root 'app')
+try {
+    Invoke-Tool 'tsc (app)' { npx tsc --noEmit -p . }
 } finally {
     Pop-Location
 }
