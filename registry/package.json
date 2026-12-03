@@ -1,0 +1,19 @@
+{
+  "name": "loop-nft-registry",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "CIP-0056 registry API for Loop NFT collections",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test test/*.test.ts",
+    "check": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "typescript": "5.8.3"
+  }
+}

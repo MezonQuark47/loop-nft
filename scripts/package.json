@@ -1,0 +1,6 @@
+{
+  "name": "loop-nft-scripts",
+  "private": true,
+  "type": "module",
+  "description": "LocalNet setup and end-to-end checks; shares the registry's dependencies"
+}

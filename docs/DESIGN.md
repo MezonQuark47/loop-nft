@@ -125,6 +125,26 @@ constant (`LoopNft.Meta.metaPrefix`).
   the offer. Tests check that an outsider sees nothing.
 - The admin's node confirms every transaction, so it must stay online.
 
+## Registry API
+
+Wallets reach the registry through the standard CIP-0056 endpoints. Creators
+and galleries use a few more endpoints under `/nft/v1`. The README lists them
+all. Notes:
+
+- **Transfer factory.** The factory is the `NftRegistry` contract, served with
+  its disclosure. The transfer kind is `self` for a transfer to oneself and
+  `offer` otherwise. This registry has no direct transfers.
+- **Accept, reject and withdraw contexts.** These disclose the NFTs locked in
+  the offer, which the receiver's node does not hold. They answer 404 once the
+  offer is closed.
+- **Privacy.** No answer names an owner or an NFT's contract id. The public
+  token listing shows what exists in a collection, not who holds it.
+- **Errors.** Ledger failures are logged and reported to callers as a generic
+  502. They never contain internal details.
+- **Ledger reads.** Reads are shared for 2 seconds. For now, supply and
+  listings come from the admin's active contracts. An indexer will take over
+  when collections grow large.
+
 ## What deployment needs
 
 - The admin party is hosted on a validator we control. The registry API
@@ -139,10 +159,23 @@ constant (`LoopNft.Meta.metaPrefix`).
 
 Done:
 - [x] Contracts and 16 Daml Script tests (`./scripts/test.ps1`).
+- [x] Registry API (`registry/`): the standard metadata and transfer
+      instruction endpoints, plus the directory and public listings. 21 unit
+      tests.
+- [x] LocalNet end to end (`node scripts/e2e-localnet.ts`), 29 checks. The
+      creator and the collector sit on a different participant than the
+      registry admin, as Loop users would:
+      - open a collection through the disclosed directory, then mint;
+      - wallet holding views (V1 and V2) carry the media link and hash;
+      - send through the standard factory; the receiver sees the picture
+        before accepting;
+      - accept, reject and withdraw with the registry's choice contexts;
+      - the instrument metadata reports the right supply, and the public
+        listings name no owner.
 
 Next:
-- [ ] Registry off-ledger API: transfer factory, accept/reject/withdraw choice
-      contexts, instrument metadata, and NFT metadata by holding.
+- [ ] The same run with external parties that sign prepared transactions, as
+      Loop users do.
 - [ ] Media pipeline (hash, R2, IPFS) and an indexer.
 - [ ] Launchpad and gallery that sign through the Loop SDK.
 - [ ] Wallet integration kit and a demo of NFT pictures inside the wallet.

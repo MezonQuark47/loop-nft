@@ -1,5 +1,5 @@
-# Build the Daml packages and run the Daml Script suite.
-# Usage (from the repo root):  ./scripts/test.ps1
+# Build the Daml packages, run the Daml Script suite and the registry API's
+# unit tests. Usage (from the repo root):  ./scripts/test.ps1
 $ErrorActionPreference = 'Stop'
 
 # Under a Turkish system locale the JVM upper-cases "i" to a dotted capital I,
@@ -22,6 +22,15 @@ try {
     Invoke-Tool 'dpm build' { dpm build --all }
     Push-Location 'loop-nft-test'
     try { Invoke-Tool 'dpm test' { dpm test } } finally { Pop-Location }
+} finally {
+    Pop-Location
+}
+
+# Registry API unit tests (Node runs the TypeScript directly).
+Push-Location (Join-Path $root 'registry')
+try {
+    $tests = (Get-ChildItem test -Filter *.test.ts).FullName
+    Invoke-Tool 'node --test' { node --test $tests }
 } finally {
     Pop-Location
 }

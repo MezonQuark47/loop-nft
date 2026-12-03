@@ -1,0 +1,75 @@
+// One-time LocalNet setup: the package on both participants, the registry
+// admin party, the ledger user the registry API reads with, and the registry
+// contracts. Safe to run again.
+//
+// Usage (from the repo root, LocalNet up, daml built):
+//   node scripts/localnet-setup.ts
+
+import { readFile, writeFile } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
+import { LOCALNET, authFrom, type LocalnetState } from '../registry/src/config.ts'
+import { JsonLedger } from '../registry/src/ledger.ts'
+import { T } from '../registry/src/templates.ts'
+
+const DAR = new URL('../daml/loop-nft/.daml/dist/loop-nft-0.1.0.dar', import.meta.url)
+
+export const log = (...args: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...args)
+
+export async function retry<T>(what: string, fn: () => Promise<T>, attempts = 90): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn()
+    } catch (err) {
+      if (i >= attempts) throw err
+      if (i === 1) log(`${what}: waiting (${err instanceof Error ? err.message.slice(0, 120) : err})`)
+      await new Promise((r) => setTimeout(r, 2000))
+    }
+  }
+}
+
+export async function setupLocalnet(): Promise<LocalnetState> {
+  const auth = authFrom(process.env, 'localnet')
+  const provider = new JsonLedger(LOCALNET.providerUrl, LOCALNET.adminUser, auth)
+  const userSide = new JsonLedger(LOCALNET.userUrl, LOCALNET.adminUser, auth)
+
+  let dar: Uint8Array
+  try {
+    dar = await readFile(DAR)
+  } catch {
+    throw new Error('daml/loop-nft is not built yet: run "dpm build --all" in daml/ first')
+  }
+  // NFT owners live on both participants, and every participant hosting a
+  // stakeholder must have the package.
+  for (const ledger of [provider, userSide]) {
+    await retry(`ledger at ${ledger.baseUrl}`, () => ledger.ledgerEnd())
+    await retry(`upload to ${ledger.baseUrl}`, () => ledger.uploadDar(dar))
+  }
+  log('package loop-nft uploaded to both participants')
+
+  const known = await provider.listParties()
+  const admin = known.find((p) => p.startsWith(`${LOCALNET.adminHint}::`)) ?? (await provider.allocateParty(LOCALNET.adminHint))
+  await provider.ensureUser(LOCALNET.registryUser, [admin])
+  log(`registry admin ${admin}`)
+
+  const registry = provider.as(LOCALNET.registryUser)
+  if (!(await registry.query(admin, [T.Registry])).length) {
+    await registry.submit([admin], [{ CreateCommand: { templateId: T.Registry, createArguments: { admin } } }])
+    log('created NftRegistry')
+  }
+  if (!(await registry.query(admin, [T.Directory])).length) {
+    await registry.submit([admin], [{ CreateCommand: { templateId: T.Directory, createArguments: { admin, nextNumber: '1', creationOpen: true } } }])
+    log('created NftDirectory')
+  }
+
+  const state: LocalnetState = { adminParty: admin }
+  await writeFile(LOCALNET.stateFile, JSON.stringify(state, null, 2) + '\n')
+  log(`wrote ${LOCALNET.stateFile.pathname.split('/').pop()}`)
+  return state
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  setupLocalnet().catch((err) => {
+    console.error(err instanceof Error ? err.message : err)
+    process.exit(1)
+  })
+}
